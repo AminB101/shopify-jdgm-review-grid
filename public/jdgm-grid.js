@@ -1,0 +1,118 @@
+/* Frontend Masonry grid for Judge.me reviews */
+(function(){
+  const API_BASE = (window.JDGM_GRID_API_BASE || '') || '/api';
+
+  function starEl(filled){
+    return `<span class="jdgm-star" aria-hidden="true">${filled ? filledStar() : emptyStar()}</span>`;
+  }
+  function filledStar(){
+    return `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
+  }
+  function emptyStar(){
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" xmlns="http://www.w3.org/2000/svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
+  }
+
+  function stars(rating){
+    const full = Math.round(rating || 0);
+    let html = '';
+    for(let i=1;i<=5;i++) html += starEl(i <= full);
+    return `<div class="jdgm-stars" aria-label="${full} out of 5 stars">${html}</div>`;
+  }
+
+  function mediaHtml(m){
+    if(!m) return '';
+    if(m.type === 'video'){
+      const poster = m.thumbnail || '';
+      return `<div class="jdgm-media"><video controls preload="metadata" ${poster?`poster='${escapeHtml(poster)}'`:''} src="${escapeHtml(m.url)}"></video><span class="jdgm-video-badge">Video</span></div>`;
+    }
+    return `<div class="jdgm-media"><img loading="lazy" src="${escapeHtml(m.url)}" alt="Customer media"/></div>`;
+  }
+
+  function cardHtml(r){
+    const m = (r.media && r.media[0]) || null;
+    const title = r.title ? `<div class='jdgm-title'>${escapeHtml(r.title)}</div>` : '';
+    const body = r.body ? `<div class='jdgm-text'>${escapeHtml(truncate(r.body, 220))}</div>` : '';
+    return `<article class="jdgm-card">${mediaHtml(m)}<div class="jdgm-body">${stars(r.rating)}${title}${body}</div></article>`;
+  }
+
+  function escapeHtml(s){
+    return (s || '').replace(/[&<>"']/g, (m) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[m]);
+  }
+  function truncate(s, n){ if(!s) return s; return s.length>n ? s.slice(0,n-1)+'…' : s; }
+
+  async function fetchPage({ productId, shopDomain, page, perPage }){
+    const url = `${API_BASE}/reviews?product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`;
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('Failed to fetch reviews');
+    return res.json();
+  }
+
+  function init(container){
+    const productId = container.dataset.productId;
+    const shopDomain = container.dataset.shopDomain || undefined;
+    const perPage = parseInt(container.dataset.perPage || '50', 10);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'jdgm-grid-wrap';
+
+    const grid = document.createElement('div');
+    grid.className = 'jdgm-masonry';
+    wrap.appendChild(grid);
+
+    const loader = document.createElement('div');
+    loader.className = 'jdgm-loader';
+    loader.textContent = 'Loading reviews…';
+    wrap.appendChild(loader);
+
+    container.appendChild(wrap);
+
+    let page = 1, loading = false, done = false;
+
+    async function load(){
+      if(loading || done) return; loading = true; loader.style.display = 'block';
+      try{
+        const data = await fetchPage({ productId, shopDomain, page, perPage });
+        const list = data.reviews || [];
+        if(list.length === 0){ done = true; loader.textContent = 'No more reviews'; return; }
+        const frag = document.createDocumentFragment();
+        list.forEach(r => {
+          const div = document.createElement('div');
+          div.innerHTML = cardHtml(r);
+          frag.appendChild(div.firstChild);
+        });
+        grid.appendChild(frag);
+        page += 1;
+        loader.style.display = 'none';
+      }catch(e){
+        loader.textContent = 'Error loading reviews';
+        console.error(e);
+        done = true;
+      } finally {
+        loading = false;
+      }
+    }
+
+    // Infinite scroll
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => { if(entry.isIntersecting) load(); });
+    }, { root: null, rootMargin: '600px', threshold: 0 });
+    observer.observe(loader);
+
+    // Initial
+    load();
+  }
+
+  function autoInit(){
+    document.querySelectorAll('[data-jdgm-grid]')
+      .forEach(init);
+  }
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoInit);
+  else autoInit();
+})();

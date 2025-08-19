@@ -1,0 +1,99 @@
+/*
+  Shopify Private App - Judge.me Review Grid
+  Minimal Express server that serves a frontend snippet and proxies Judge.me API
+*/
+const express = require('express');
+const path = require('path');
+const axios = require('axios');
+const cors = require('cors');
+const compression = require('compression');
+const morgan = require('morgan');
+require('dotenv').config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(compression());
+app.use(express.json());
+app.use(morgan('tiny'));
+
+// CORS - allow your Shopify domain(s)
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+app.use(cors({
+  origin: function (origin, cb) {
+    if (!origin || allowedOrigins.length === 0) return cb(null, true);
+    if (allowedOrigins.includes(origin)) return cb(null, true);
+    return cb(null, true); // fallback: allow, or tighten as needed
+  }
+}));
+
+// Static assets (frontend snippet)
+app.use('/public', express.static(path.join(__dirname, 'public'), {
+  maxAge: '1d'
+}));
+
+app.get('/health', (_, res) => res.json({ ok: true }));
+
+/*
+  Proxy endpoint to fetch reviews by product from Judge.me API.
+  Query params:
+    - product_id: required (Shopify product ID)
+    - page: default 1
+    - per_page: default 50 (Judge.me may enforce limits)
+    - shop_domain: optional if fixed via env
+*/
+app.get('/api/reviews', async (req, res) => {
+  try {
+    const productId = req.query.product_id;
+    const page = parseInt(req.query.page || '1', 10);
+    const perPage = Math.min(parseInt(req.query.per_page || '50', 10), 100);
+    const shopDomain = (req.query.shop_domain || process.env.SHOPIFY_SHOP_DOMAIN || '').trim();
+
+    if (!productId) return res.status(400).json({ error: 'Missing product_id' });
+    if (!process.env.JUDGEME_API_TOKEN) return res.status(500).json({ error: 'Server missing JUDGEME_API_TOKEN' });
+    if (!shopDomain) return res.status(400).json({ error: 'Missing shop_domain (query or env SHOPIFY_SHOP_DOMAIN)' });
+
+    // NOTE: Judge.me API details may vary. Adjust endpoint/params as per your credentials & plan.
+    const jdgmBase = process.env.JUDGEME_API_BASE || 'https://judge.me/api/v1';
+
+    // Attempt common endpoint for reviews filtered by product
+    const url = `${jdgmBase}/reviews`;
+
+    const params = {
+      api_token: process.env.JUDGEME_API_TOKEN,
+      shop_domain: shopDomain,
+      product_id: productId,
+      page,
+      per_page: perPage,
+      // Additional filters can be applied if available, e.g., with_photos, with_videos
+    };
+
+    const { data } = await axios.get(url, { params, timeout: 15000 });
+
+    // Normalize reviews to a consistent shape
+    const normalized = (data.reviews || data.data || []).map(r => ({
+      id: r.id || r.review_id || `${r.product_id || productId}-${r.id || 'unknown'}`,
+      rating: r.rating || r.score || 0,
+      title: r.title || '',
+      body: r.body || r.content || '',
+      author: r.reviewer ? (r.reviewer.name || r.reviewer) : (r.reviewer_name || 'Anonymous'),
+      created_at: r.created_at || r.date || null,
+      product_id: r.product_id || productId,
+      media: (r.media || r.photos || r.attachments || []).map(m => ({
+        type: (m.type || m.kind || '').toLowerCase().includes('video') ? 'video' : 'image',
+        url: m.url || m.src || m.video_url || m.image_url || '',
+        thumbnail: m.thumbnail_url || m.thumb || m.url || m.src || '',
+      })),
+    }));
+
+    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized });
+  } catch (err) {
+    console.error('JDGM proxy error', err.response?.status, err.response?.data || err.message);
+    res.status(502).json({ error: 'Upstream error', detail: err.response?.data || err.message });
+  }
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log(`JDGM Review Grid server listening on http://localhost:${PORT}`);
+});
