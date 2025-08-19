@@ -34,6 +34,11 @@ app.use('/public', express.static(path.join(__dirname, 'public'), {
 
 app.get('/health', (_, res) => res.json({ ok: true }));
 
+// Serve demo at root for convenience
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
 /*
   Proxy endpoint to fetch reviews by product from Judge.me API.
   Query params:
