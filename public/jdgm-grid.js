@@ -6,6 +6,7 @@
     const u = RAW_API_BASE.replace(/\/+$/,'');
     return /\/api$/.test(u) ? u : `${u}/api`;
   })();
+  const DEBUG = (() => { try { const sp = new URLSearchParams(location.search); return ['1','true','yes','on'].includes((sp.get('jdgm_debug')||'').toLowerCase()); } catch(_) { return false; } })();
 
   function boolAttr(v, def){
     if (v === undefined) return !!def;
@@ -91,9 +92,10 @@
 
   async function fetchPage({ productId, shopDomain, page, perPage, all }){
     const base = all ? `${API_BASE}/reviews/all` : `${API_BASE}/reviews`;
-    const query = all
+    let query = all
       ? `page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}&with_photos=1&with_videos=1`
       : `product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}&with_photos=1&with_videos=1`;
+    if (DEBUG) query += `&debug=1`;
     const url = `${base}?${query}`;
     const res = await fetch(url);
     if(!res.ok) throw new Error('Failed to fetch reviews');
@@ -142,6 +144,18 @@
 
     controls.appendChild(loader);
     controls.appendChild(moreBtn);
+    let debugPre = null;
+    if (DEBUG) {
+      const details = document.createElement('details');
+      details.className = 'jdgm-debug';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Debug: Upstream Judge.me payload';
+      debugPre = document.createElement('pre');
+      debugPre.className = 'jdgm-debug-pre';
+      details.appendChild(summary);
+      details.appendChild(debugPre);
+      controls.appendChild(details);
+    }
     wrap.appendChild(controls);
 
     container.appendChild(wrap);
@@ -160,6 +174,10 @@
           done = true; return;
         }
         const data = await fetchPage({ productId, shopDomain, page, perPage, all });
+        if (DEBUG && data && data.upstream) {
+          try { console.log('[JDGM DEBUG] Upstream response:', data.upstream); } catch(_){ }
+          try { if (debugPre) debugPre.textContent = JSON.stringify(data.upstream, null, 2); } catch(_) { }
+        }
         let list = data.reviews || [];
         // Determine fallback media availability (product image) for filtering
         const hasFallbackMedia = (r) => {

@@ -168,6 +168,10 @@ app.get('/api/reviews', async (req, res) => {
         // ignore fallback error, keep original result
       }
     }
+    if (req.query.debug === '1' || req.query.debug === 'true') {
+      try { console.log('JDGM upstream /api/reviews response:', JSON.stringify(data)); }
+      catch(_) { console.log('JDGM upstream /api/reviews response (non-JSON)'); }
+    }
 
     // Normalize reviews to a consistent shape
     const normalized = (data.reviews || data.data || []).map(r => ({
@@ -181,7 +185,8 @@ app.get('/api/reviews', async (req, res) => {
       media: extractMedia(r),
     }));
 
-    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized });
+    const debug = req.query.debug === '1' || req.query.debug === 'true';
+    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized, ...(debug ? { upstream: data } : {}) });
   } catch (err) {
     console.error('JDGM proxy error', err.response?.status, err.response?.data || err.message);
     res.status(502).json({ error: 'Upstream error', status: err.response?.status || 502, detail: err.response?.data || err.message });
@@ -213,6 +218,10 @@ app.get('/api/reviews/all', async (req, res) => {
     };
 
     const { data } = await axios.get(url, { params, timeout: 20000 });
+    if (req.query.debug === '1' || req.query.debug === 'true') {
+      try { console.log('JDGM upstream /api/reviews/all response:', JSON.stringify(data)); }
+      catch(_) { console.log('JDGM upstream /api/reviews/all response (non-JSON)'); }
+    }
     const normalized = (data.reviews || data.data || []).map(r => {
       const jdgmProductId = r.product_id || r.reviewable_id || r.product?.id || r.product?.product_id || null;
       const shopifyExternalId = r.product?.external_id || r.product_external_id || r.platform_product_id || null;
@@ -242,7 +251,8 @@ app.get('/api/reviews/all', async (req, res) => {
       });
     });
 
-    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized });
+    const debug = req.query.debug === '1' || req.query.debug === 'true';
+    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized, ...(debug ? { upstream: data } : {}) });
   } catch (err) {
     console.error('JDGM all-reviews error', err.response?.status, err.response?.data || err.message);
     res.status(502).json({ error: 'Upstream error', status: err.response?.status || 502, detail: err.response?.data || err.message });
