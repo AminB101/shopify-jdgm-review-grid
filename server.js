@@ -49,7 +49,7 @@ app.get('/', (req, res) => {
 */
 app.get('/api/reviews', async (req, res) => {
   try {
-    const productId = req.query.product_id;
+    const productId = req.query.product_id; // Shopify numeric ID or Judge.me product_id
     const page = parseInt(req.query.page || '1', 10);
     const perPage = Math.min(parseInt(req.query.per_page || '50', 10), 100);
     const shopDomain = (req.query.shop_domain || process.env.SHOPIFY_SHOP_DOMAIN || '').trim();
@@ -61,19 +61,57 @@ app.get('/api/reviews', async (req, res) => {
     // NOTE: Judge.me API details may vary. Adjust endpoint/params as per your credentials & plan.
     const jdgmBase = process.env.JUDGEME_API_BASE || 'https://judge.me/api/v1';
 
-    // Attempt common endpoint for reviews filtered by product
+    // Resolve Shopify product ID to Judge.me product_id if necessary
+    async function resolveJdgmProductId(shopDomain, maybeShopifyId) {
+      const num = Number(maybeShopifyId);
+      // Heuristic: very large numbers are typically Shopify IDs, not JDGM IDs
+      const looksShopify = Number.isFinite(num) && num > 1e12;
+      if (!looksShopify) return String(maybeShopifyId);
+
+      const candidates = ['external_id', 'shopify_product_id', 'platform_product_id', 'product_external_id'];
+      for (const key of candidates) {
+        try {
+          const { data } = await axios.get(`${jdgmBase}/products`, {
+            params: {
+              api_token: process.env.JUDGEME_API_TOKEN,
+              shop_domain: shopDomain,
+              [key]: String(maybeShopifyId),
+              per_page: 1,
+            },
+            timeout: 15000,
+          });
+          const list = data?.products || data?.data || (data?.product ? [data.product] : []);
+          const prod = Array.isArray(list) ? list[0] : null;
+          const id = prod?.id || prod?.product_id;
+          if (id) return String(id);
+        } catch (e) {
+          // continue trying other keys
+        }
+      }
+      return null;
+    }
+
+    let jdgmProductId = await resolveJdgmProductId(shopDomain, productId);
+    if (!jdgmProductId) {
+      return res.status(400).json({
+        error: 'Could not resolve Judge.me product_id from Shopify product ID',
+        hint: 'Provide Judge.me product_id directly or ensure the product is synced in Judge.me',
+      });
+    }
+
+    // Attempt common endpoint for reviews filtered by JDGM product_id
     const url = `${jdgmBase}/reviews`;
 
     const params = {
       api_token: process.env.JUDGEME_API_TOKEN,
       shop_domain: shopDomain,
-      product_id: productId,
+      product_id: jdgmProductId,
       page,
       per_page: perPage,
       // Additional filters can be applied if available, e.g., with_photos, with_videos
     };
 
-    const { data } = await axios.get(url, { params, timeout: 15000 });
+    const { data } = await axios.get(url, { params, timeout: 20000 });
 
     // Normalize reviews to a consistent shape
     const normalized = (data.reviews || data.data || []).map(r => ({
@@ -94,7 +132,7 @@ app.get('/api/reviews', async (req, res) => {
     res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized });
   } catch (err) {
     console.error('JDGM proxy error', err.response?.status, err.response?.data || err.message);
-    res.status(502).json({ error: 'Upstream error', detail: err.response?.data || err.message });
+    res.status(502).json({ error: 'Upstream error', status: err.response?.status || 502, detail: err.response?.data || err.message });
   }
 });
 
