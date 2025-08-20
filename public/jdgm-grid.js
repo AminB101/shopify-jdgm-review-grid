@@ -2,6 +2,12 @@
 (function(){
   const API_BASE = (window.JDGM_GRID_API_BASE || '') || '/api';
 
+  function boolAttr(v, def){
+    if (v === undefined) return !!def;
+    const s = String(v).toLowerCase();
+    return s === '' || s === '1' || s === 'true' || s === 'yes' || s === 'on';
+  }
+
   function starEl(filled){
     return `<span class="jdgm-star" aria-hidden="true">${filled ? filledStar() : emptyStar()}</span>`;
   }
@@ -28,11 +34,14 @@
     return `<div class="jdgm-media"><img loading="lazy" src="${escapeHtml(m.url)}" alt="Customer media"/></div>`;
   }
 
-  function cardHtml(r){
+  function cardHtml(r, opts){
     const m = (r.media && r.media[0]) || null;
-    const title = r.title ? `<div class='jdgm-title'>${escapeHtml(r.title)}</div>` : '';
+    const title = (opts.showTitle && r.title) ? `<div class='jdgm-title'>${escapeHtml(r.title)}</div>` : '';
     const body = r.body ? `<div class='jdgm-text'>${escapeHtml(truncate(r.body, 220))}</div>` : '';
-    return `<article class="jdgm-card">${mediaHtml(m)}<div class="jdgm-body">${stars(r.rating)}${title}${body}</div></article>`;
+    const rating = opts.showStars ? stars(r.rating) : '';
+    const author = (opts.showAuthor && r.author) ? `<div class='jdgm-author'>${escapeHtml(r.author)}</div>` : '';
+    const media = m ? mediaHtml(m) : '';
+    return `<article class="jdgm-card">${media}<div class="jdgm-body">${rating}${title}${body}${author}</div></article>`;
   }
 
   function escapeHtml(s){
@@ -46,8 +55,12 @@
   }
   function truncate(s, n){ if(!s) return s; return s.length>n ? s.slice(0,n-1)+'…' : s; }
 
-  async function fetchPage({ productId, shopDomain, page, perPage }){
-    const url = `${API_BASE}/reviews?product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`;
+  async function fetchPage({ productId, shopDomain, page, perPage, all }){
+    const base = all ? `${API_BASE}/reviews/all` : `${API_BASE}/reviews`;
+    const query = all
+      ? `page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`
+      : `product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`;
+    const url = `${base}?${query}`;
     const res = await fetch(url);
     if(!res.ok) throw new Error('Failed to fetch reviews');
     return res.json();
@@ -57,6 +70,11 @@
     const productId = container.dataset.productId;
     const shopDomain = container.dataset.shopDomain || undefined;
     const perPage = parseInt(container.dataset.perPage || '50', 10);
+    const all = boolAttr(container.dataset.all, false);
+    const showStars = boolAttr(container.dataset.showStars, true);
+    const showTitle = boolAttr(container.dataset.showTitle, true);
+    const showAuthor = boolAttr(container.dataset.showAuthor, false);
+    const filterMode = (container.dataset.filter || 'none').toLowerCase(); // none | media_or_text | media_only | text_only
 
     const wrap = document.createElement('div');
     wrap.className = 'jdgm-grid-wrap';
@@ -77,13 +95,21 @@
     async function load(){
       if(loading || done) return; loading = true; loader.style.display = 'block';
       try{
-        const data = await fetchPage({ productId, shopDomain, page, perPage });
-        const list = data.reviews || [];
+        const data = await fetchPage({ productId, shopDomain, page, perPage, all });
+        let list = data.reviews || [];
+        // Client-side filtering to match design requirements
+        if(filterMode === 'media_or_text'){
+          list = list.filter(r => (Array.isArray(r.media) && r.media.length) || (r.body && r.body.trim() !== ''));
+        } else if(filterMode === 'media_only'){
+          list = list.filter(r => Array.isArray(r.media) && r.media.length);
+        } else if(filterMode === 'text_only'){
+          list = list.filter(r => r.body && r.body.trim() !== '');
+        }
         if(list.length === 0){ done = true; loader.textContent = 'No more reviews'; return; }
         const frag = document.createDocumentFragment();
         list.forEach(r => {
           const div = document.createElement('div');
-          div.innerHTML = cardHtml(r);
+          div.innerHTML = cardHtml(r, { showStars, showTitle, showAuthor });
           frag.appendChild(div.firstChild);
         });
         grid.appendChild(frag);
