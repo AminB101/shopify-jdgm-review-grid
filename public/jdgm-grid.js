@@ -1,6 +1,11 @@
 /* Frontend Masonry grid for Judge.me reviews */
 (function(){
-  const API_BASE = (window.JDGM_GRID_API_BASE || '') || '/api';
+  const RAW_API_BASE = (window.JDGM_GRID_API_BASE || '').trim();
+  const API_BASE = (() => {
+    if (!RAW_API_BASE) return '/api';
+    const u = RAW_API_BASE.replace(/\/+$/,'');
+    return /\/api$/.test(u) ? u : `${u}/api`;
+  })();
 
   function boolAttr(v, def){
     if (v === undefined) return !!def;
