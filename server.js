@@ -193,20 +193,32 @@ app.get('/api/reviews/all', async (req, res) => {
     };
 
     const { data } = await axios.get(url, { params, timeout: 20000 });
-    const normalized = (data.reviews || data.data || []).map(r => ({
-      id: r.id || r.review_id || `all-${r.id || 'unknown'}`,
-      rating: r.rating || r.score || 0,
-      title: r.title || '',
-      body: r.body || r.content || '',
-      author: r.reviewer ? (r.reviewer.name || r.reviewer) : (r.reviewer_name || 'Anonymous'),
-      created_at: r.created_at || r.date || null,
-      product_id: r.product_id || null,
-      media: (r.media || r.photos || r.attachments || []).map(m => ({
-        type: (m.type || m.kind || '').toLowerCase().includes('video') ? 'video' : 'image',
-        url: m.url || m.src || m.video_url || m.image_url || '',
-        thumbnail: m.thumbnail_url || m.thumb || m.url || m.src || '',
-      })),
-    }));
+    const normalized = (data.reviews || data.data || []).map(r => {
+      const jdgmProductId = r.product_id || r.reviewable_id || r.product?.id || r.product?.product_id || null;
+      const shopifyExternalId = r.product?.external_id || r.product_external_id || r.platform_product_id || null;
+      const productTitle = r.product?.title || r.product_title || r.reviewable_title || null;
+      const productHandle = r.product?.handle || r.product_handle || null;
+      return ({
+        id: r.id || r.review_id || `all-${r.id || 'unknown'}`,
+        rating: r.rating || r.score || 0,
+        title: r.title || '',
+        body: r.body || r.content || '',
+        author: r.reviewer ? (r.reviewer.name || r.reviewer) : (r.reviewer_name || 'Anonymous'),
+        created_at: r.created_at || r.date || null,
+        product_id: jdgmProductId,
+        product: {
+          jdgm_product_id: jdgmProductId,
+          shopify_product_id: shopifyExternalId,
+          title: productTitle,
+          handle: productHandle,
+        },
+        media: (r.media || r.photos || r.attachments || []).map(m => ({
+          type: (m.type || m.kind || '').toLowerCase().includes('video') ? 'video' : 'image',
+          url: m.url || m.src || m.video_url || m.image_url || '',
+          thumbnail: m.thumbnail_url || m.thumb || m.url || m.src || '',
+        })),
+      });
+    });
 
     res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized });
   } catch (err) {
