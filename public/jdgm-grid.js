@@ -86,15 +86,34 @@
     if (container.dataset.accent) {
       try { wrap.style.setProperty('--jdgm-accent', container.dataset.accent); } catch(_){}
     }
+    if (container.dataset.ctaBg) {
+      try { wrap.style.setProperty('--jdgm-cta-bg', container.dataset.ctaBg); } catch(_){}
+    }
+    if (container.dataset.ctaText) {
+      try { wrap.style.setProperty('--jdgm-cta-text', container.dataset.ctaText); } catch(_){}
+    }
 
     const grid = document.createElement('div');
     grid.className = 'jdgm-masonry';
     wrap.appendChild(grid);
 
+    const controls = document.createElement('div');
+    controls.className = 'jdgm-controls';
+
     const loader = document.createElement('div');
     loader.className = 'jdgm-loader';
     loader.textContent = 'Loading reviews…';
-    wrap.appendChild(loader);
+    loader.style.display = 'none';
+
+    const moreBtn = document.createElement('button');
+    moreBtn.className = 'jdgm-more-btn';
+    moreBtn.type = 'button';
+    moreBtn.textContent = 'Load more';
+    moreBtn.addEventListener('click', () => load());
+
+    controls.appendChild(loader);
+    controls.appendChild(moreBtn);
+    wrap.appendChild(controls);
 
     container.appendChild(wrap);
 
@@ -107,6 +126,8 @@
         if(!all && !productId){
           loader.style.display = 'none';
           grid.insertAdjacentHTML('beforebegin', ctaHtml(container.dataset.reviewUrl));
+          moreBtn.disabled = true;
+          moreBtn.textContent = 'No reviews yet';
           done = true; return;
         }
         const data = await fetchPage({ productId, shopDomain, page, perPage, all });
@@ -119,13 +140,30 @@
         } else if(filterMode === 'text_only'){
           list = list.filter(r => r.body && r.body.trim() !== '');
         }
+        // Expand multi-media reviews into separate cards (one per media)
+        if(filterMode !== 'text_only'){
+          const expanded = [];
+          list.forEach(r => {
+            const ms = Array.isArray(r.media) ? r.media : [];
+            if(ms.length > 1){
+              ms.forEach(m => expanded.push({ ...r, media: [m] }));
+            }else{
+              expanded.push(r);
+            }
+          });
+          list = expanded;
+        }
         if(list.length === 0){
           done = true;
           if(page === 1){
             loader.style.display = 'none';
             grid.insertAdjacentHTML('beforebegin', ctaHtml(container.dataset.reviewUrl));
+            moreBtn.disabled = true;
+            moreBtn.textContent = 'No reviews yet';
           } else {
             loader.textContent = 'No more reviews';
+            moreBtn.disabled = true;
+            moreBtn.textContent = 'No more reviews';
           }
           return;
         }
@@ -138,10 +176,13 @@
         grid.appendChild(frag);
         page += 1;
         loader.style.display = 'none';
+        moreBtn.disabled = false;
       }catch(e){
         loader.textContent = 'Error loading reviews';
         console.error(e);
         done = true;
+        moreBtn.disabled = true;
+        moreBtn.textContent = 'Error';
       } finally {
         loading = false;
       }
@@ -151,7 +192,7 @@
     const observer = new IntersectionObserver(entries => {
       entries.forEach(entry => { if(entry.isIntersecting) load(); });
     }, { root: null, rootMargin: '600px', threshold: 0 });
-    observer.observe(loader);
+    observer.observe(moreBtn);
 
     // Initial
     load();

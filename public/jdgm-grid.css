@@ -7,6 +7,8 @@
   --jdgm-text:#222;
   --jdgm-muted:#666;
   --jdgm-accent:#ff7f6e; /* background like your reference */
+  --jdgm-cta-bg:#111;
+  --jdgm-cta-text:#fff;
 }
 
 .jdgm-grid-wrap{
@@ -67,6 +69,17 @@
 
 .jdgm-loader{ text-align:center; color:#333; padding:16px; }
 
+/* Controls and Load more button */
+.jdgm-controls{ text-align:center; padding: 12px 0 8px; display:flex; flex-direction:column; gap:8px; align-items:center; }
+.jdgm-more-btn{
+  background: var(--jdgm-cta-bg);
+  color: var(--jdgm-cta-text);
+  border: 0; border-radius: 999px;
+  padding: 10px 16px;
+  font-size: 14px; cursor: pointer;
+}
+.jdgm-more-btn:disabled{ opacity:.6; cursor: default; }
+
 /* CTA when no reviews */
 .jdgm-cta-wrap{
   padding: 20px 0;
@@ -74,8 +87,8 @@
 }
 .jdgm-cta{
   display: inline-block;
-  background: #111;
-  color: #fff;
+  background: var(--jdgm-cta-bg);
+  color: var(--jdgm-cta-text);
   padding: 10px 16px;
   border-radius: 999px;
   text-decoration: none;
