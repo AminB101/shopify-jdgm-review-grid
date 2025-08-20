@@ -1,0 +1,55 @@
+{% comment %}
+Judge.me Review Grid Section
+- Drops: product, shop
+- Requires assets: jdgm-grid.css, jdgm-grid.js uploaded to theme assets
+- Optionally set API base (Render): section.settings.api_base
+{% endcomment %}
+
+<link rel="stylesheet" href="{{ 'jdgm-grid.css' | asset_url }}">
+{% if section.settings.api_base != blank %}
+  <script>window.JDGM_GRID_API_BASE = '{{ section.settings.api_base }}';</script>
+{% endif %}
+<script src="{{ 'jdgm-grid.js' | asset_url }}" defer></script>
+
+<div
+  data-jdgm-grid
+  data-product-id="{{ product.id }}"
+  data-shop-domain="{{ shop.permanent_domain }}"
+  data-all="{{ section.settings.show_all }}"
+  data-filter="{{ section.settings.filter }}"
+  data-show-stars="{{ section.settings.show_stars }}"
+  data-show-title="{{ section.settings.show_title }}"
+  data-show-author="{{ section.settings.show_author }}"
+  data-per-page="{{ section.settings.per_page }}"
+  data-accent="{{ section.settings.accent_color }}"
+  data-cta-bg="{{ section.settings.cta_bg }}"
+  data-cta-text="{{ section.settings.cta_text }}"
+  data-review-url="{{ section.settings.review_url }}"
+></div>
+
+{% schema %}
+{
+  "name": "Judge.me Review Grid",
+  "settings": [
+    {"type":"checkbox","id":"show_all","label":"Show sitewide reviews","default":false},
+    {"type":"select","id":"filter","label":"Filter","default":"media_only","options":[
+      {"value":"none","label":"None"},
+      {"value":"media_only","label":"Media only"},
+      {"value":"media_or_text","label":"Media or text"},
+      {"value":"text_only","label":"Text only"}
+    ]},
+    {"type":"checkbox","id":"show_stars","label":"Show stars","default":false},
+    {"type":"checkbox","id":"show_title","label":"Show title","default":false},
+    {"type":"checkbox","id":"show_author","label":"Show author","default":false},
+    {"type":"range","id":"per_page","label":"Reviews per page","min":8,"max":60,"step":2,"default":30},
+    {"type":"text","id":"review_url","label":"CTA Review URL","default":"#judgeme_product_reviews"},
+    {"type":"color","id":"accent_color","label":"Grid background (accent)","default":"#ff7f6e"},
+    {"type":"color","id":"cta_bg","label":"CTA background color","default":"#111111"},
+    {"type":"color","id":"cta_text","label":"CTA text color","default":"#ffffff"},
+    {"type":"text","id":"api_base","label":"API base (Render) e.g. https://your-app.onrender.com/api","default":""}
+  ],
+  "presets": [
+    {"name": "Judge.me Review Grid"}
+  ]
+}
+{% endschema %}
