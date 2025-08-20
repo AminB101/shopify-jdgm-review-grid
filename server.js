@@ -78,6 +78,30 @@ async function resolveJdgmProduct(jdgmBase, shopDomain, maybeShopifyId) {
   return { id: null, usedKey: null, product: null, tried };
 }
 
+// Normalize media arrays from various Judge.me response shapes
+function extractMedia(r){
+  const out = [];
+  const push = (arr) => { if(Array.isArray(arr)) out.push(...arr); };
+  push(r.media);
+  push(r.photos);
+  push(r.attachments);
+  push(r.review_photos);
+  push(r.review_videos);
+  push(r.pictures);
+  // Some APIs nest photos as { urls: { original, small, ... } }
+  return out
+    .map(m => {
+      const urls = m.urls || {};
+      const candidates = [m.url, m.src, m.image_url, m.video_url, urls.original, urls.full, urls.large, urls.medium, urls.small, urls.thumb, urls.thumbnail];
+      const url = (candidates.find(Boolean) || '').toString();
+      const thumb = (m.thumbnail_url || m.thumb || m.thumbnail || urls.small || urls.thumb || urls.thumbnail || url || '').toString();
+      const t = (m.type || m.kind || m.media_type || '').toString().toLowerCase();
+      const isVideo = t.includes('video') || !!m.video_url || /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url);
+      return url ? { type: isVideo ? 'video' : 'image', url, thumbnail: thumb } : null;
+    })
+    .filter(Boolean);
+}
+
 // Debug endpoint to inspect resolution
 app.get('/api/debug/resolve', async (req, res) => {
   const shopDomain = (req.query.shop_domain || process.env.SHOPIFY_SHOP_DOMAIN || '').trim();
@@ -154,11 +178,7 @@ app.get('/api/reviews', async (req, res) => {
       author: r.reviewer ? (r.reviewer.name || r.reviewer) : (r.reviewer_name || 'Anonymous'),
       created_at: r.created_at || r.date || null,
       product_id: r.product_id || productId,
-      media: (r.media || r.photos || r.attachments || []).map(m => ({
-        type: (m.type || m.kind || '').toLowerCase().includes('video') ? 'video' : 'image',
-        url: m.url || m.src || m.video_url || m.image_url || '',
-        thumbnail: m.thumbnail_url || m.thumb || m.url || m.src || '',
-      })),
+      media: extractMedia(r),
     }));
 
     res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized });
@@ -212,11 +232,7 @@ app.get('/api/reviews/all', async (req, res) => {
           title: productTitle,
           handle: productHandle,
         },
-        media: (r.media || r.photos || r.attachments || []).map(m => ({
-          type: (m.type || m.kind || '').toLowerCase().includes('video') ? 'video' : 'image',
-          url: m.url || m.src || m.video_url || m.image_url || '',
-          thumbnail: m.thumbnail_url || m.thumb || m.url || m.src || '',
-        })),
+        media: extractMedia(r),
       });
     });
 
