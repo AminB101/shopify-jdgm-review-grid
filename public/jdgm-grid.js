@@ -55,11 +55,16 @@
   }
   function truncate(s, n){ if(!s) return s; return s.length>n ? s.slice(0,n-1)+'…' : s; }
 
+  function ctaHtml(href){
+    const target = href || '#judgeme_product_reviews';
+    return `<div class="jdgm-cta-wrap"><a class="jdgm-cta" href="${escapeHtml(target)}">Review this product</a></div>`;
+  }
+
   async function fetchPage({ productId, shopDomain, page, perPage, all }){
     const base = all ? `${API_BASE}/reviews/all` : `${API_BASE}/reviews`;
     const query = all
-      ? `page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`
-      : `product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`;
+      ? `page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}&with_photos=1&with_videos=1`
+      : `product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}&with_photos=1&with_videos=1`;
     const url = `${base}?${query}`;
     const res = await fetch(url);
     if(!res.ok) throw new Error('Failed to fetch reviews');
@@ -78,6 +83,9 @@
 
     const wrap = document.createElement('div');
     wrap.className = 'jdgm-grid-wrap';
+    if (container.dataset.accent) {
+      try { wrap.style.setProperty('--jdgm-accent', container.dataset.accent); } catch(_){}
+    }
 
     const grid = document.createElement('div');
     grid.className = 'jdgm-masonry';
@@ -95,6 +103,12 @@
     async function load(){
       if(loading || done) return; loading = true; loader.style.display = 'block';
       try{
+        // Guard: if product-specific view is required but productId is missing
+        if(!all && !productId){
+          loader.style.display = 'none';
+          grid.insertAdjacentHTML('beforebegin', ctaHtml(container.dataset.reviewUrl));
+          done = true; return;
+        }
         const data = await fetchPage({ productId, shopDomain, page, perPage, all });
         let list = data.reviews || [];
         // Client-side filtering to match design requirements
@@ -105,7 +119,16 @@
         } else if(filterMode === 'text_only'){
           list = list.filter(r => r.body && r.body.trim() !== '');
         }
-        if(list.length === 0){ done = true; loader.textContent = 'No more reviews'; return; }
+        if(list.length === 0){
+          done = true;
+          if(page === 1){
+            loader.style.display = 'none';
+            grid.insertAdjacentHTML('beforebegin', ctaHtml(container.dataset.reviewUrl));
+          } else {
+            loader.textContent = 'No more reviews';
+          }
+          return;
+        }
         const frag = document.createDocumentFragment();
         list.forEach(r => {
           const div = document.createElement('div');
