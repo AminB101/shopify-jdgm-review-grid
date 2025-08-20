@@ -218,6 +218,9 @@ app.get('/api/reviews/all', async (req, res) => {
       const shopifyExternalId = r.product?.external_id || r.product_external_id || r.platform_product_id || null;
       const productTitle = r.product?.title || r.product_title || r.reviewable_title || null;
       const productHandle = r.product?.handle || r.product_handle || null;
+      const productImage = r.product?.image_url || r.product?.image || r.product?.featured_image || r.product?.main_image || null;
+      const productUrl = r.product?.url || null;
+      const variantTitle = r.product?.variant_title || r.variant_title || null;
       return ({
         id: r.id || r.review_id || `all-${r.id || 'unknown'}`,
         rating: r.rating || r.score || 0,
@@ -231,6 +234,9 @@ app.get('/api/reviews/all', async (req, res) => {
           shopify_product_id: shopifyExternalId,
           title: productTitle,
           handle: productHandle,
+          image_url: productImage,
+          url: productUrl,
+          variant_title: variantTitle,
         },
         media: extractMedia(r),
       });

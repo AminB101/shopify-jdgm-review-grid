@@ -8,9 +8,6 @@
     return s === '' || s === '1' || s === 'true' || s === 'yes' || s === 'on';
   }
 
-  function starEl(filled){
-    return `<span class="jdgm-star" aria-hidden="true">${filled ? filledStar() : emptyStar()}</span>`;
-  }
   function filledStar(){
     return `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
   }
@@ -19,10 +16,14 @@
   }
 
   function stars(rating){
-    const full = Math.round(rating || 0);
+    const val = Math.max(0, Math.min(5, parseFloat(rating) || 0));
     let html = '';
-    for(let i=1;i<=5;i++) html += starEl(i <= full);
-    return `<div class="jdgm-stars" aria-label="${full} out of 5 stars">${html}</div>`;
+    for(let i=1;i<=5;i++){
+      const fill = Math.max(0, Math.min(1, val - (i-1))); // 0..1
+      const pct = Math.round(fill * 100);
+      html += `<span class="jdgm-star" aria-hidden="true"><span class="jdgm-star-empty">${emptyStar()}</span><span class="jdgm-star-fill" style="width:${pct}%">${filledStar()}</span></span>`;
+    }
+    return `<div class="jdgm-stars" aria-label="${val.toFixed(1)} out of 5 stars">${html}</div>`;
   }
 
   function mediaHtml(m){
@@ -36,12 +37,35 @@
 
   function cardHtml(r, opts){
     const m = (r.media && r.media[0]) || null;
+    // Resolve product context (sitewide uses r.product; product page uses fallback from section)
+    const fp = opts.fallbackProduct || {};
+    let pTitle = '', pVariant = '', pUrl = '', pImage = '';
+    if (opts.all && r.product){
+      pTitle = r.product.title || '';
+      pVariant = r.product.variant_title || r.variant_title || '';
+      pImage = r.product.image_url || r.product.image || r.product.main_image || '';
+      if (r.product.url) pUrl = r.product.url;
+      else if (r.product.handle && opts.shopDomain){ pUrl = `https://${opts.shopDomain}/products/${r.product.handle}`; }
+    } else {
+      pTitle = fp.title || '';
+      pVariant = fp.variant || '';
+      pUrl = fp.url || '';
+      pImage = fp.image || '';
+    }
+    const prodLine = pTitle ? `<div class='jdgm-prodline'><a href='${escapeHtml(pUrl || '#')}' target='_top' rel='noopener'>${escapeHtml(pTitle)}${pVariant?` — ${escapeHtml(pVariant)}`:''}</a></div>` : '';
+
     const title = (opts.showTitle && r.title) ? `<div class='jdgm-title'>${escapeHtml(r.title)}</div>` : '';
     const body = r.body ? `<div class='jdgm-text'>${escapeHtml(truncate(r.body, 220))}</div>` : '';
     const rating = opts.showStars ? stars(r.rating) : '';
     const author = (opts.showAuthor && r.author) ? `<div class='jdgm-author'>${escapeHtml(r.author)}</div>` : '';
-    const media = m ? mediaHtml(m) : '';
-    return `<article class="jdgm-card">${media}<div class="jdgm-body">${rating}${title}${body}${author}</div></article>`;
+    let media = '';
+    if (m) {
+      media = mediaHtml(m);
+    } else if (pImage) {
+      const img = `<div class="jdgm-media"><img loading="lazy" src="${escapeHtml(pImage)}" alt="${escapeHtml(pTitle)}"/></div>`;
+      media = pUrl ? `<a class="jdgm-media-link" href="${escapeHtml(pUrl)}" target="_top" rel="noopener">${img}</a>` : img;
+    }
+    return `<article class="jdgm-card">${media}<div class="jdgm-body">${rating}${prodLine}${title}${body}${author}</div></article>`;
   }
 
   function escapeHtml(s){
@@ -132,11 +156,20 @@
         }
         const data = await fetchPage({ productId, shopDomain, page, perPage, all });
         let list = data.reviews || [];
+        // Determine fallback media availability (product image) for filtering
+        const hasFallbackMedia = (r) => {
+          if (filterMode === 'text_only') return false;
+          if (all) {
+            const p = r.product || {};
+            return !!(p.image_url || p.image || p.main_image || p.featured_image);
+          }
+          return !!container.dataset.productImage;
+        };
         // Client-side filtering to match design requirements
         if(filterMode === 'media_or_text'){
-          list = list.filter(r => (Array.isArray(r.media) && r.media.length) || (r.body && r.body.trim() !== ''));
+          list = list.filter(r => (Array.isArray(r.media) && r.media.length) || hasFallbackMedia(r) || (r.body && r.body.trim() !== ''));
         } else if(filterMode === 'media_only'){
-          list = list.filter(r => Array.isArray(r.media) && r.media.length);
+          list = list.filter(r => (Array.isArray(r.media) && r.media.length) || hasFallbackMedia(r));
         } else if(filterMode === 'text_only'){
           list = list.filter(r => r.body && r.body.trim() !== '');
         }
@@ -170,7 +203,12 @@
         const frag = document.createDocumentFragment();
         list.forEach(r => {
           const div = document.createElement('div');
-          div.innerHTML = cardHtml(r, { showStars, showTitle, showAuthor });
+          div.innerHTML = cardHtml(r, { showStars, showTitle, showAuthor, all, shopDomain, fallbackProduct: {
+            image: container.dataset.productImage,
+            url: container.dataset.productUrl,
+            title: container.dataset.productTitle,
+            variant: container.dataset.variantTitle,
+          }});
           frag.appendChild(div.firstChild);
         });
         grid.appendChild(frag);

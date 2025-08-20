@@ -60,9 +60,16 @@
 
 .jdgm-stars{ display:flex; gap:2px; margin: 8px 0; }
 .jdgm-star{
-  width: 18px; height: 18px; display:inline-block; color: var(--jdgm-star);
+  width: 18px; height: 18px; display:inline-block; position: relative;
 }
+.jdgm-star-empty, .jdgm-star-fill{ position:absolute; top:0; left:0; height:100%; }
+.jdgm-star-empty{ color: var(--jdgm-star); }
+.jdgm-star-fill{ color: var(--jdgm-star-filled); overflow: hidden; white-space: nowrap; }
 .jdgm-star svg{ width:100%; height:100%; display:block; }
+
+/* small product/variant line above review title */
+.jdgm-prodline{ color: var(--jdgm-muted); font-size: 12px; margin: 4px 0 6px; }
+.jdgm-prodline a{ color: inherit; text-decoration: none; }
 
 .jdgm-title{ font-weight: 600; color: var(--jdgm-text); margin: 4px 0; font-size: 14px; }
 .jdgm-text{ color: var(--jdgm-muted); font-size: 13px; line-height: 1.45; }

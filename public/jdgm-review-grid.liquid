@@ -24,6 +24,10 @@ Judge.me Review Grid Section
   data-accent="{{ section.settings.accent_color }}"
   data-cta-bg="{{ section.settings.cta_bg }}"
   data-cta-text="{{ section.settings.cta_text }}"
+  data-product-image="{{ product.featured_image | image_url: width: 1200 }}"
+  data-product-url="{{ product.url }}"
+  data-product-title="{{ product.title }}"
+  data-variant-title="{{ product.selected_or_first_available_variant.title }}"
   data-review-url="{{ section.settings.review_url }}"
 ></div>
 
@@ -46,7 +50,7 @@ Judge.me Review Grid Section
     {"type":"color","id":"accent_color","label":"Grid background (accent)","default":"#ff7f6e"},
     {"type":"color","id":"cta_bg","label":"CTA background color","default":"#111111"},
     {"type":"color","id":"cta_text","label":"CTA text color","default":"#ffffff"},
-    {"type":"text","id":"api_base","label":"API base (Render) e.g. https://your-app.onrender.com/api","default":""}
+    {"type":"text","id":"api_base","label":"API base (Render) e.g. https://your-app.onrender.com/api"}
   ],
   "presets": [
     {"name": "Judge.me Review Grid"}
