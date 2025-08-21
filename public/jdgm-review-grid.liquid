@@ -15,7 +15,7 @@ Judge.me Review Grid Section
   data-jdgm-grid
   data-product-id="{{ product.id }}"
   data-shop-domain="{{ shop.permanent_domain }}"
-  data-all="{{ section.settings.show_all }}"
+  {% if section.settings.show_all %}data-all="1"{% endif %}
   data-filter="{{ section.settings.filter }}"
   data-show-stars="{{ section.settings.show_stars }}"
   data-show-title="{{ section.settings.show_title }}"

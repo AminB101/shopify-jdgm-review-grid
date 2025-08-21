@@ -16,8 +16,12 @@
 
   function boolAttr(v, def){
     if (v === undefined) return !!def;
-    const s = String(v).toLowerCase();
-    return s === '' || s === '1' || s === 'true' || s === 'yes' || s === 'on';
+    const s = String(v).toLowerCase().trim();
+    if (s === '1' || s === 'true' || s === 'yes' || s === 'on') return true;
+    if (s === '0' || s === 'false' || s === 'no' || s === 'off') return false;
+    // Empty string from present-but-empty attribute should NOT auto-true; fall back to default
+    if (s === '') return !!def;
+    return false;
   }
 
   function filledStar(){
@@ -48,21 +52,24 @@
   }
 
   function cardHtml(r, opts){
-    const m = (r.media && r.media[0]) || null;
-    // Resolve product context (sitewide uses r.product; product page uses fallback from section)
+    // Gate media usage strictly by upstream has_published_* when available
+    const media0 = (Array.isArray(r.media) && r.media.length) ? r.media[0] : null;
+    const flagsKnown = (r.has_published_pictures !== undefined) || (r.has_published_videos !== undefined);
+    const flagsAllowMedia = (r.has_published_pictures === true) || (r.has_published_videos === true);
+    const m = flagsKnown ? (flagsAllowMedia ? media0 : null) : media0;
+
+    // Resolve product context for title/link (no fallback image rendering)
     const fp = opts.fallbackProduct || {};
-    let pTitle = '', pVariant = '', pUrl = '', pImage = '';
+    let pTitle = '', pVariant = '', pUrl = '';
     if (opts.all && r.product){
       pTitle = r.product.title || '';
       pVariant = r.product.variant_title || r.variant_title || '';
-      pImage = r.product.image_url || r.product.image || r.product.main_image || '';
       if (r.product.url) pUrl = r.product.url;
       else if (r.product.handle && opts.shopDomain){ pUrl = `https://${opts.shopDomain}/products/${r.product.handle}`; }
     } else {
       pTitle = fp.title || '';
       pVariant = fp.variant || '';
       pUrl = fp.url || '';
-      pImage = fp.image || '';
     }
     const prodLine = pTitle ? `<div class='jdgm-prodline'><a href='${escapeHtml(pUrl || '#')}' target='_top' rel='noopener'>${escapeHtml(pTitle)}${pVariant?` — ${escapeHtml(pVariant)}`:''}</a></div>` : '';
 
@@ -73,9 +80,6 @@
     let media = '';
     if (m) {
       media = mediaHtml(m);
-    } else if (pImage) {
-      const img = `<div class="jdgm-media"><img loading="lazy" src="${escapeHtml(pImage)}" alt="${escapeHtml(pTitle)}"/></div>`;
-      media = pUrl ? `<a class="jdgm-media-link" href="${escapeHtml(pUrl)}" target="_top" rel="noopener">${img}</a>` : img;
     }
     return `<article class="jdgm-card">${media}<div class="jdgm-body">${rating}${prodLine}${title}${body}${author}</div></article>`;
   }
@@ -137,6 +141,26 @@
       try { wrap.style.setProperty('--jdgm-cta-text', container.dataset.ctaText); } catch(_){}
     }
 
+    // Top-right toolbar: scope (Product/All) and filter (All/Media)
+    const toolbar = document.createElement('div');
+    toolbar.className = 'jdgm-toolbar';
+
+    const scopeSeg = document.createElement('div');
+    scopeSeg.className = 'jdgm-seg';
+    const btnProduct = document.createElement('button'); btnProduct.type = 'button'; btnProduct.textContent = 'Product';
+    const btnAllStore = document.createElement('button'); btnAllStore.type = 'button'; btnAllStore.textContent = 'All store';
+    scopeSeg.appendChild(btnProduct); scopeSeg.appendChild(btnAllStore);
+
+    const filterSeg = document.createElement('div');
+    filterSeg.className = 'jdgm-seg';
+    const btnAll = document.createElement('button'); btnAll.type = 'button'; btnAll.textContent = 'All';
+    const btnMedia = document.createElement('button'); btnMedia.type = 'button'; btnMedia.textContent = 'Media';
+    filterSeg.appendChild(btnAll); filterSeg.appendChild(btnMedia);
+
+    toolbar.appendChild(scopeSeg);
+    toolbar.appendChild(filterSeg);
+    wrap.appendChild(toolbar);
+
     const grid = document.createElement('div');
     grid.className = 'jdgm-masonry';
     wrap.appendChild(grid);
@@ -175,12 +199,39 @@
     container.appendChild(wrap);
 
     let page = 1, loading = false, done = false;
+    const state = { all, filterMode };
+
+    function updateToolbar(){
+      // Scope buttons
+      btnProduct.disabled = !productId;
+      if (state.all) { btnAllStore.classList.add('active'); btnProduct.classList.remove('active'); }
+      else { btnProduct.classList.add('active'); btnAllStore.classList.remove('active'); }
+      // Filter buttons
+      if (state.filterMode === 'media_only') { btnMedia.classList.add('active'); btnAll.classList.remove('active'); }
+      else { btnAll.classList.add('active'); btnMedia.classList.remove('active'); }
+    }
+
+    function resetAndLoad(){
+      // Clear grid and reset pagination
+      grid.innerHTML = '';
+      page = 1; done = false; loading = false;
+      loader.textContent = 'Loading reviews…'; loader.style.display = 'none';
+      moreBtn.disabled = false; moreBtn.textContent = 'Load more';
+      load();
+    }
+
+    btnProduct.addEventListener('click', () => { if (!productId) return; state.all = false; updateToolbar(); resetAndLoad(); });
+    btnAllStore.addEventListener('click', () => { state.all = true; updateToolbar(); resetAndLoad(); });
+    btnAll.addEventListener('click', () => { state.filterMode = 'media_or_text'; updateToolbar(); resetAndLoad(); });
+    btnMedia.addEventListener('click', () => { state.filterMode = 'media_only'; updateToolbar(); resetAndLoad(); });
+
+    updateToolbar();
 
     async function load(){
       if(loading || done) return; loading = true; loader.style.display = 'block';
       try{
         // Guard: if product-specific view is required but productId is missing
-        if(!all && !productId){
+        if(!state.all && !productId){
           loader.style.display = 'none';
           grid.insertAdjacentHTML('beforebegin', ctaHtml(container.dataset.reviewUrl));
           moreBtn.disabled = true;
@@ -191,7 +242,7 @@
           }
           done = true; return;
         }
-        const data = await fetchPage({ productId, shopDomain, page, perPage, all, filterMode });
+        const data = await fetchPage({ productId, shopDomain, page, perPage, all: state.all, filterMode: state.filterMode });
         if (DEBUG && data) {
           if (data.upstream) {
             try { console.log('[JDGM DEBUG] Upstream response:', data.upstream); } catch(_){ }
@@ -207,38 +258,41 @@
           }
         }
         let list = data.reviews || [];
-        // Determine fallback media availability (product image) for filtering
-        const hasFallbackMedia = (r) => {
-          if (filterMode === 'text_only') return false;
-          if (all) {
-            const p = r.product || {};
-            return !!(p.image_url || p.image || p.main_image || p.featured_image);
-          }
-          return !!container.dataset.productImage;
+        const filterMode = state.filterMode;
+        // Helper: only allow media when upstream flags allow, otherwise treat as text-only
+        const mediaAllowed = (r) => {
+          const ms = Array.isArray(r.media) ? r.media : [];
+          const flagsKnown = (r.has_published_pictures !== undefined) || (r.has_published_videos !== undefined);
+          const flagsAllow = (r.has_published_pictures === true) || (r.has_published_videos === true);
+          return flagsKnown ? (flagsAllow && ms.length > 0) : (ms.length > 0);
         };
-        // Client-side filtering to match design requirements
-        if(filterMode === 'media_or_text'){
-          list = list.filter(r => (Array.isArray(r.media) && r.media.length) || hasFallbackMedia(r) || (r.body && r.body.trim() !== ''));
-        } else if(filterMode === 'media_only'){
-          list = list.filter(r => (Array.isArray(r.media) && r.media.length) || hasFallbackMedia(r));
-        } else if(filterMode === 'text_only'){
+        // Client-side filtering
+        if (filterMode === 'media_or_text'){
+          list = list.filter(r => mediaAllowed(r) || (r.body && r.body.trim() !== ''));
+        } else if (filterMode === 'media_only'){
+          list = list.filter(r => mediaAllowed(r));
+        } else if (filterMode === 'text_only'){
           list = list.filter(r => r.body && r.body.trim() !== '');
         }
-        // Expand multi-media reviews into separate cards (one per media)
-        if(filterMode !== 'text_only'){
+        // Expand multi-media reviews into separate cards (one per media) only when media is allowed
+        if (filterMode !== 'text_only'){
           const expanded = [];
           list.forEach(r => {
-            const ms = Array.isArray(r.media) ? r.media : [];
-            if(ms.length > 1){
-              ms.forEach(m => expanded.push({ ...r, media: [m] }));
-            }else{
+            if (mediaAllowed(r)){
+              const ms = Array.isArray(r.media) ? r.media : [];
+              if (ms.length > 1){
+                ms.forEach(m => expanded.push({ ...r, media: [m] }));
+              } else {
+                expanded.push(r);
+              }
+            } else {
               expanded.push(r);
             }
           });
           list = expanded;
         }
         if(list.length === 0){
-          try { console.warn('[JDGM] No reviews after client-side filtering on page', page, { filterMode, all }); } catch(_){}
+          try { console.warn('[JDGM] No reviews after client-side filtering on page', page, { filterMode, all: state.all }); } catch(_){ }
           done = true;
           if(page === 1){
             loader.style.display = 'none';

@@ -114,8 +114,11 @@ app.get('/api/reviews', async (req, res) => {
     const page = parseInt(req.query.page || '1', 10);
     const perPage = Math.min(parseInt(req.query.per_page || '50', 10), 100);
     const shopDomain = (req.query.shop_domain || process.env.SHOPIFY_SHOP_DOMAIN || '').trim();
-    const withPhotos = req.query.with_photos; // optional passthrough
-    const withVideos = req.query.with_videos; // optional passthrough
+    const withPhotos = req.query.with_photos; // optional passthrough (not used for product-specific by default)
+    const withVideos = req.query.with_videos; // optional passthrough (not used for product-specific by default)
+    const forceKey = (req.query.force_key || '').toString(); // e.g., 'reviewable_id','product_id','shopify_product_id','external_id','product_external_id','platform_product_id'
+    const publishedParam = req.query.published;
+    const published = publishedParam !== undefined ? publishedParam : 1;
 
     if (!productId) return res.status(400).json({ error: 'Missing product_id' });
     if (!process.env.JUDGEME_API_TOKEN) return res.status(500).json({ error: 'Server missing JUDGEME_API_TOKEN' });
@@ -131,38 +134,59 @@ app.get('/api/reviews', async (req, res) => {
     const pathsTried = [];
     let data = { reviews: [] };
 
-    // 1) If we resolved a true Judge.me product_id, try that first
-    if (jdgmProductId) {
-      const params = {
+    // 1) Prefer direct reviewable_id=Shopify product id (accounts like yours return results for this)
+    if (!forceKey || forceKey === 'reviewable_id') {
+      const paramsA = {
+        api_token: process.env.JUDGEME_API_TOKEN,
+        shop_domain: shopDomain,
+        page,
+        per_page: perPage,
+        published,
+        reviewable_id: String(productId),
+        reviewable_type: 'Product',
+      };
+      try {
+        const respA = await axios.get(url, { params: paramsA, timeout: 20000 });
+        if (respA.data) data = respA.data;
+      } catch (e) {
+        // continue
+      }
+      pathsTried.push({ path: 'reviews?reviewable_id+type (shopify_id)', ok: !!(data?.reviews?.length || data?.data?.length) });
+    }
+
+    // 2) If we resolved a true Judge.me product_id, try product_id=jdgmProductId
+    if (!data?.reviews?.length && !data?.data?.length && (!forceKey || forceKey === 'product_id') && jdgmProductId) {
+      const paramsB = {
         api_token: process.env.JUDGEME_API_TOKEN,
         shop_domain: shopDomain,
         product_id: jdgmProductId,
         page,
         per_page: perPage,
-        published: 1,
+        published,
       };
       try {
-        const resp = await axios.get(url, { params, timeout: 20000 });
-        data = resp.data || data;
-        pathsTried.push({ path: 'reviews?product_id', ok: !!(data?.reviews?.length || data?.data?.length) });
+        const respB = await axios.get(url, { params: paramsB, timeout: 20000 });
+        if (respB.data) data = respB.data;
       } catch (e) {
-        pathsTried.push({ path: 'reviews?product_id', ok: false, status: e.response?.status });
+        // continue
       }
+      pathsTried.push({ path: 'reviews?product_id (jdgm_id)', ok: !!(data?.reviews?.length || data?.data?.length) });
     }
 
-    // 2) If still empty, try known external/platform keys with the Shopify product ID
-    if (!data?.reviews?.length && !data?.data?.length) {
-      for (const key of ['platform_product_id', 'external_id', 'product_external_id', 'shopify_product_id']) {
-        const altParams2 = {
+    // 3) If still empty, try known external/platform keys with the Shopify product ID
+    if (!data?.reviews?.length && !data?.data?.length && (!forceKey || ['platform_product_id','external_id','product_external_id','shopify_product_id'].includes(forceKey))) {
+      const keys = forceKey ? [forceKey] : ['platform_product_id', 'external_id', 'product_external_id', 'shopify_product_id'];
+      for (const key of keys) {
+        const paramsC = {
           api_token: process.env.JUDGEME_API_TOKEN,
           shop_domain: shopDomain,
           page,
           per_page: perPage,
-          published: 1,
+          published,
           [key]: String(productId),
         };
         try {
-          const alt2 = await axios.get(url, { params: altParams2, timeout: 20000 });
+          const alt2 = await axios.get(url, { params: paramsC, timeout: 20000 });
           if (alt2.data) data = alt2.data;
         } catch (e) {
           // continue
@@ -173,24 +197,24 @@ app.get('/api/reviews', async (req, res) => {
       }
     }
 
-    // 3) If still empty, try reviewable_id/type (some accounts use this)
-    if (!data?.reviews?.length && !data?.data?.length) {
-      const altParams = {
+    // 4) As last resort, try reviewable_id using resolved JDGM product id (if available)
+    if (!data?.reviews?.length && !data?.data?.length && jdgmProductId && (!forceKey || forceKey === 'reviewable_id')) {
+      const paramsD = {
         api_token: process.env.JUDGEME_API_TOKEN,
         shop_domain: shopDomain,
         page,
         per_page: perPage,
-        published: 1,
-        reviewable_id: jdgmProductId || String(productId),
+        published,
+        reviewable_id: jdgmProductId,
         reviewable_type: 'Product',
       };
       try {
-        const alt = await axios.get(url, { params: altParams, timeout: 20000 });
+        const alt = await axios.get(url, { params: paramsD, timeout: 20000 });
         if (alt.data) data = alt.data;
       } catch (e) {
         // ignore fallback error, keep original result
       }
-      pathsTried.push({ path: 'reviews?reviewable_id+type', ok: !!(data?.reviews?.length || data?.data?.length) });
+      pathsTried.push({ path: 'reviews?reviewable_id+type (jdgm_id)', ok: !!(data?.reviews?.length || data?.data?.length) });
     }
     if (req.query.debug === '1' || req.query.debug === 'true') {
       try { console.log('JDGM upstream /api/reviews response:', JSON.stringify({ data, pathsTried })); }
@@ -198,16 +222,31 @@ app.get('/api/reviews', async (req, res) => {
     }
 
     // Normalize reviews to a consistent shape
-    const normalized = (data.reviews || data.data || []).map(r => ({
-      id: r.id || r.review_id || `${r.product_id || productId}-${r.id || 'unknown'}`,
-      rating: r.rating || r.score || 0,
-      title: r.title || '',
-      body: r.body || r.content || '',
-      author: r.reviewer ? (r.reviewer.name || r.reviewer) : (r.reviewer_name || 'Anonymous'),
-      created_at: r.created_at || r.date || null,
-      product_id: r.product_id || productId,
-      media: extractMedia(r),
-    }));
+    const normalized = (data.reviews || data.data || []).map(r => {
+      const media = extractMedia(r);
+      const hasPicsRaw = (r.has_published_pictures ?? r.has_published_photos ?? r.has_photos ?? r.photos_published ?? r.pictures_published ?? r.with_photos);
+      const hasVidsRaw = (r.has_published_videos ?? r.has_videos ?? r.videos_published ?? r.with_videos);
+      const toBool = (v) => {
+        if (v === undefined || v === null) return undefined;
+        if (typeof v === 'boolean') return v;
+        const s = String(v).toLowerCase();
+        return s === '1' || s === 'true' || s === 'yes' || s === 'on';
+      };
+      const has_published_pictures = toBool(hasPicsRaw);
+      const has_published_videos = toBool(hasVidsRaw);
+      return ({
+        id: r.id || r.review_id || `${r.product_id || productId}-${r.id || 'unknown'}`,
+        rating: r.rating || r.score || 0,
+        title: r.title || '',
+        body: r.body || r.content || '',
+        author: r.reviewer ? (r.reviewer.name || r.reviewer) : (r.reviewer_name || 'Anonymous'),
+        created_at: r.created_at || r.date || null,
+        product_id: r.product_id || productId,
+        media,
+        has_published_pictures,
+        has_published_videos,
+      });
+    });
 
     const debug = req.query.debug === '1' || req.query.debug === 'true';
     res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized, ...(debug ? { upstream: data, resolution, resolutionFailed, pathsTried } : {}) });
@@ -247,6 +286,18 @@ app.get('/api/reviews/all', async (req, res) => {
       catch(_) { console.log('JDGM upstream /api/reviews/all response (non-JSON)'); }
     }
     const normalized = (data.reviews || data.data || []).map(r => {
+      const media = extractMedia(r);
+      // Pass-through upstream media-published flags when available
+      const hasPicsRaw = (r.has_published_pictures ?? r.has_published_photos ?? r.has_photos ?? r.photos_published ?? r.pictures_published ?? r.with_photos);
+      const hasVidsRaw = (r.has_published_videos ?? r.has_videos ?? r.videos_published ?? r.with_videos);
+      const toBool = (v) => {
+        if (v === undefined || v === null) return undefined;
+        if (typeof v === 'boolean') return v;
+        const s = String(v).toLowerCase();
+        return s === '1' || s === 'true' || s === 'yes' || s === 'on';
+      };
+      const has_published_pictures = toBool(hasPicsRaw);
+      const has_published_videos = toBool(hasVidsRaw);
       const jdgmProductId = r.product_id || r.reviewable_id || r.product?.id || r.product?.product_id || null;
       const shopifyExternalId = r.product?.external_id || r.product_external_id || r.platform_product_id || null;
       const productTitle = r.product?.title || r.product_title || r.reviewable_title || null;
@@ -271,7 +322,9 @@ app.get('/api/reviews/all', async (req, res) => {
           url: productUrl,
           variant_title: variantTitle,
         },
-        media: extractMedia(r),
+        media,
+        has_published_pictures,
+        has_published_videos,
       });
     });
 
