@@ -147,14 +147,14 @@
 
     const scopeSeg = document.createElement('div');
     scopeSeg.className = 'jdgm-seg';
-    const btnProduct = document.createElement('button'); btnProduct.type = 'button'; btnProduct.textContent = 'Product';
-    const btnAllStore = document.createElement('button'); btnAllStore.type = 'button'; btnAllStore.textContent = 'All store';
+    const btnProduct = document.createElement('button'); btnProduct.type = 'button'; btnProduct.textContent = 'Product'; btnProduct.title = 'Reviews for this product';
+    const btnAllStore = document.createElement('button'); btnAllStore.type = 'button'; btnAllStore.textContent = 'All store'; btnAllStore.title = 'Reviews from the entire store';
     scopeSeg.appendChild(btnProduct); scopeSeg.appendChild(btnAllStore);
 
     const filterSeg = document.createElement('div');
     filterSeg.className = 'jdgm-seg';
-    const btnAll = document.createElement('button'); btnAll.type = 'button'; btnAll.textContent = 'All';
-    const btnMedia = document.createElement('button'); btnMedia.type = 'button'; btnMedia.textContent = 'Media';
+    const btnAll = document.createElement('button'); btnAll.type = 'button'; btnAll.textContent = 'All reviews'; btnAll.title = 'Show reviews with or without media';
+    const btnMedia = document.createElement('button'); btnMedia.type = 'button'; btnMedia.textContent = 'Media only'; btnMedia.title = 'Show only reviews with photos or videos';
     filterSeg.appendChild(btnAll); filterSeg.appendChild(btnMedia);
 
     toolbar.appendChild(scopeSeg);
@@ -204,11 +204,21 @@
     function updateToolbar(){
       // Scope buttons
       btnProduct.disabled = !productId;
-      if (state.all) { btnAllStore.classList.add('active'); btnProduct.classList.remove('active'); }
-      else { btnProduct.classList.add('active'); btnAllStore.classList.remove('active'); }
+      if (state.all) {
+        btnAllStore.classList.add('active'); btnAllStore.setAttribute('aria-pressed','true');
+        btnProduct.classList.remove('active'); btnProduct.setAttribute('aria-pressed','false');
+      } else {
+        btnProduct.classList.add('active'); btnProduct.setAttribute('aria-pressed','true');
+        btnAllStore.classList.remove('active'); btnAllStore.setAttribute('aria-pressed','false');
+      }
       // Filter buttons
-      if (state.filterMode === 'media_only') { btnMedia.classList.add('active'); btnAll.classList.remove('active'); }
-      else { btnAll.classList.add('active'); btnMedia.classList.remove('active'); }
+      if (state.filterMode === 'media_only') {
+        btnMedia.classList.add('active'); btnMedia.setAttribute('aria-pressed','true');
+        btnAll.classList.remove('active'); btnAll.setAttribute('aria-pressed','false');
+      } else {
+        btnAll.classList.add('active'); btnAll.setAttribute('aria-pressed','true');
+        btnMedia.classList.remove('active'); btnMedia.setAttribute('aria-pressed','false');
+      }
     }
 
     function resetAndLoad(){
@@ -309,7 +319,7 @@
         const frag = document.createDocumentFragment();
         list.forEach(r => {
           const div = document.createElement('div');
-          div.innerHTML = cardHtml(r, { showStars, showTitle, showAuthor, all, shopDomain, fallbackProduct: {
+          div.innerHTML = cardHtml(r, { showStars, showTitle, showAuthor, all: state.all, shopDomain, fallbackProduct: {
             image: container.dataset.productImage,
             url: container.dataset.productUrl,
             title: container.dataset.productTitle,

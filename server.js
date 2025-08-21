@@ -154,8 +154,8 @@ app.get('/api/reviews', async (req, res) => {
       pathsTried.push({ path: 'reviews?reviewable_id+type (shopify_id)', ok: !!(data?.reviews?.length || data?.data?.length) });
     }
 
-    // 2) If we resolved a true Judge.me product_id, try product_id=jdgmProductId
-    if (!data?.reviews?.length && !data?.data?.length && (!forceKey || forceKey === 'product_id') && jdgmProductId) {
+    // 2) If we resolved a true Judge.me product_id, try product_id=jdgmProductId (prefer this even if previous path had results)
+    if ((!forceKey || forceKey === 'product_id') && jdgmProductId) {
       const paramsB = {
         api_token: process.env.JUDGEME_API_TOKEN,
         shop_domain: shopDomain,
@@ -164,13 +164,16 @@ app.get('/api/reviews', async (req, res) => {
         per_page: perPage,
         published,
       };
+      let okB = false;
       try {
         const respB = await axios.get(url, { params: paramsB, timeout: 20000 });
-        if (respB.data) data = respB.data;
+        const tmp = respB.data;
+        okB = !!(tmp && ((tmp.reviews && tmp.reviews.length) || (tmp.data && tmp.data.length)));
+        if (okB) data = tmp; // only override if product_id actually returns items
       } catch (e) {
         // continue
       }
-      pathsTried.push({ path: 'reviews?product_id (jdgm_id)', ok: !!(data?.reviews?.length || data?.data?.length) });
+      pathsTried.push({ path: 'reviews?product_id (jdgm_id)', ok: okB });
     }
 
     // 3) If still empty, try known external/platform keys with the Shopify product ID
@@ -222,7 +225,31 @@ app.get('/api/reviews', async (req, res) => {
     }
 
     // Normalize reviews to a consistent shape
-    const normalized = (data.reviews || data.data || []).map(r => {
+    // Extra safety: filter for the intended product if upstream returns mixed/sitewide
+    const upstreamList = (data.reviews || data.data || []);
+    const listForProduct = upstreamList.filter(r => {
+      const pid = (r.product_id != null) ? String(r.product_id) : '';
+      const rid = (r.reviewable_id != null) ? String(r.reviewable_id) : '';
+      const alt1 = (r.product_external_id != null) ? String(r.product_external_id) : '';
+      const alt2 = (r.platform_product_id != null) ? String(r.platform_product_id) : '';
+      const alt3 = (r.shopify_product_id != null) ? String(r.shopify_product_id) : '';
+      // Nested product object fields, if present
+      const np = r.product || {};
+      const npid = (np.id != null) ? String(np.id) : ((np.product_id != null) ? String(np.product_id) : '');
+      const nalt = (np.external_id != null) ? String(np.external_id)
+                 : (np.shopify_product_id != null) ? String(np.shopify_product_id)
+                 : (np.platform_product_id != null) ? String(np.platform_product_id)
+                 : (np.product_external_id != null) ? String(np.product_external_id)
+                 : '';
+      const wantShopify = String(productId);
+      const wantJdgm = jdgmProductId ? String(jdgmProductId) : '';
+      return (
+        (wantJdgm && (pid === wantJdgm || rid === wantJdgm || npid === wantJdgm)) ||
+        pid === wantShopify || rid === wantShopify || alt1 === wantShopify || alt2 === wantShopify || alt3 === wantShopify || npid === wantShopify || nalt === wantShopify
+      );
+    });
+    const source = listForProduct; // do NOT fall back to upstreamList; empty means no reviews for this product
+    const normalized = source.map(r => {
       const media = extractMedia(r);
       const hasPicsRaw = (r.has_published_pictures ?? r.has_published_photos ?? r.has_photos ?? r.photos_published ?? r.pictures_published ?? r.with_photos);
       const hasVidsRaw = (r.has_published_videos ?? r.has_videos ?? r.videos_published ?? r.with_videos);
@@ -249,7 +276,7 @@ app.get('/api/reviews', async (req, res) => {
     });
 
     const debug = req.query.debug === '1' || req.query.debug === 'true';
-    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized, ...(debug ? { upstream: data, resolution, resolutionFailed, pathsTried } : {}) });
+    res.json({ page, per_page: perPage, total: data.total || data.count || normalized.length, reviews: normalized, ...(debug ? { upstream: data, resolution, resolutionFailed, pathsTried, input: { product_id: productId, shop_domain: shopDomain } } : {}) });
   } catch (err) {
     console.error('JDGM proxy error', err.response?.status, err.response?.data || err.message);
     res.status(502).json({ error: 'Upstream error', status: err.response?.status || 502, detail: err.response?.data || err.message });
