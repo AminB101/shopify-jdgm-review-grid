@@ -128,6 +128,7 @@
     const showTitle = boolAttr(container.dataset.showTitle, true);
     const showAuthor = boolAttr(container.dataset.showAuthor, false);
     const filterMode = (container.dataset.filter || 'none').toLowerCase(); // none | media_or_text | media_only | text_only
+    const infinite = boolAttr(container.dataset.infinite, true); // when false, disable infinite scroll
 
     const wrap = document.createElement('div');
     wrap.className = 'jdgm-grid-wrap';
@@ -343,10 +344,12 @@
     }
 
     // Infinite scroll
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => { if(entry.isIntersecting) load(); });
-    }, { root: null, rootMargin: '600px', threshold: 0 });
-    observer.observe(moreBtn);
+    if (infinite) {
+      const observer = new IntersectionObserver(entries => {
+        entries.forEach(entry => { if(entry.isIntersecting) load(); });
+      }, { root: null, rootMargin: '600px', threshold: 0 });
+      observer.observe(moreBtn);
+    }
 
     // Initial
     load();

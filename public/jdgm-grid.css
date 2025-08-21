@@ -9,11 +9,16 @@
   --jdgm-accent:#ff7f6e; /* background like your reference */
   --jdgm-cta-bg:#111;
   --jdgm-cta-text:#fff;
+  --jdgm-max-width:1200px; /* container width to align with site content */
 }
 
 .jdgm-grid-wrap{
   background: var(--jdgm-accent);
   padding: 16px;
+  max-width: var(--jdgm-max-width, 1200px);
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
 }
 
 .jdgm-masonry{
