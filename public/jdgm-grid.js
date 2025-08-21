@@ -6,7 +6,13 @@
     const u = RAW_API_BASE.replace(/\/+$/,'');
     return /\/api$/.test(u) ? u : `${u}/api`;
   })();
-  const DEBUG = (() => { try { const sp = new URLSearchParams(location.search); return ['1','true','yes','on'].includes((sp.get('jdgm_debug')||'').toLowerCase()); } catch(_) { return false; } })();
+  const DEBUG = (() => {
+    try {
+      const sp = new URLSearchParams(location.search);
+      const v = (sp.get('jdgm_debug') || sp.get('debug') || '').toLowerCase();
+      return ['1','true','yes','on'].includes(v);
+    } catch(_) { return false; }
+  })();
 
   function boolAttr(v, def){
     if (v === undefined) return !!def;
@@ -90,16 +96,23 @@
     return `<div class="jdgm-cta-wrap"><a class="jdgm-cta" href="${escapeHtml(target)}">Review this product</a></div>`;
   }
 
-  async function fetchPage({ productId, shopDomain, page, perPage, all }){
+  async function fetchPage({ productId, shopDomain, page, perPage, all, filterMode }){
     const base = all ? `${API_BASE}/reviews/all` : `${API_BASE}/reviews`;
     let query = all
-      ? `page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}&with_photos=1&with_videos=1`
-      : `product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}&with_photos=1&with_videos=1`;
+      ? `page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`
+      : `product_id=${encodeURIComponent(productId)}&page=${page}&per_page=${perPage}${shopDomain?`&shop_domain=${encodeURIComponent(shopDomain)}`:''}`;
     if (DEBUG) query += `&debug=1`;
     const url = `${base}?${query}`;
+    try { console.info('[JDGM] GET', url); } catch(_){}
     const res = await fetch(url);
     if(!res.ok) throw new Error('Failed to fetch reviews');
-    return res.json();
+    const json = await res.json();
+    try {
+      const n = (json && json.reviews && json.reviews.length) || 0;
+      console.info('[JDGM] Reviews returned:', n);
+      if (DEBUG && n === 0) console.warn('[JDGM DEBUG] 0 reviews from server. If product has reviews, ensure section Filter is not set to "Media only" (client now fetches all and filters locally).');
+    } catch(_){ }
+    return json;
   }
 
   function init(container){
@@ -154,6 +167,7 @@
       debugPre.className = 'jdgm-debug-pre';
       details.appendChild(summary);
       details.appendChild(debugPre);
+      try { details.open = true; } catch(_){}
       controls.appendChild(details);
     }
     wrap.appendChild(controls);
@@ -171,12 +185,26 @@
           grid.insertAdjacentHTML('beforebegin', ctaHtml(container.dataset.reviewUrl));
           moreBtn.disabled = true;
           moreBtn.textContent = 'No reviews yet';
+          try { console.warn('[JDGM] Missing productId for product-specific mode. Ensure section is on a product template.'); } catch(_){}
+          if (DEBUG && debugPre) {
+            try { debugPre.textContent = 'Missing productId for product-specific mode. Ensure this section is used on a product page so {{ product.id }} is available.'; } catch(_){}
+          }
           done = true; return;
         }
-        const data = await fetchPage({ productId, shopDomain, page, perPage, all });
-        if (DEBUG && data && data.upstream) {
-          try { console.log('[JDGM DEBUG] Upstream response:', data.upstream); } catch(_){ }
-          try { if (debugPre) debugPre.textContent = JSON.stringify(data.upstream, null, 2); } catch(_) { }
+        const data = await fetchPage({ productId, shopDomain, page, perPage, all, filterMode });
+        if (DEBUG && data) {
+          if (data.upstream) {
+            try { console.log('[JDGM DEBUG] Upstream response:', data.upstream); } catch(_){ }
+          }
+          if (typeof data.resolutionFailed !== 'undefined' || data.resolution) {
+            try { console.log('[JDGM DEBUG] Product resolution:', data.resolution, 'failed:', data.resolutionFailed); } catch(_){}
+          }
+          if (data.pathsTried) {
+            try { console.log('[JDGM DEBUG] Paths tried:', data.pathsTried); } catch(_){}
+          }
+          if (debugPre) {
+            try { debugPre.textContent = JSON.stringify({ upstream: data.upstream || null, resolution: data.resolution || null, resolutionFailed: !!data.resolutionFailed, pathsTried: data.pathsTried || null, input: data.input || null }, null, 2); } catch(_){}
+          }
         }
         let list = data.reviews || [];
         // Determine fallback media availability (product image) for filtering
@@ -210,6 +238,7 @@
           list = expanded;
         }
         if(list.length === 0){
+          try { console.warn('[JDGM] No reviews after client-side filtering on page', page, { filterMode, all }); } catch(_){}
           done = true;
           if(page === 1){
             loader.style.display = 'none';
